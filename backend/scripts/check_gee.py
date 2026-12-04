@@ -1,14 +1,14 @@
 """Quick test of the real Earth Engine screening on one demo farm.
 
-Usage (from the backend folder):  python -m app.check_gee
+Usage (from the backend folder):  python -m scripts.check_gee
 """
 import json
 import time
 
-from . import config, geo
-from .gee_service import gee_screen
-from .scoring import score
-from .seed import ring
+from app import config, geo
+from app.gee_service import gee_screen
+from app.scoring import score
+from app.seed import ring
 
 if __name__ == "__main__":
     print(f"Project: {config.GEE_PROJECT}  Hansen: {config.HANSEN_ASSET}")

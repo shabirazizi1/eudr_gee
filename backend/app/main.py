@@ -27,7 +27,26 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="eudr_gee – Deforestation-free traceability API", lifespan=lifespan)
+OPENAPI_TAGS = [
+    {"name": "System", "description": "Health check and dashboard summary."},
+    {"name": "Farms", "description": "Farm registry: register, list and look up farms."},
+    {"name": "Boundaries", "description": "Re-map farm boundaries and view their version history."},
+    {"name": "Verification", "description": "Earth Engine deforestation screening of a farm."},
+    {"name": "Review", "description": "Brand-admin manual review decisions on flagged farms."},
+    {"name": "Batches", "description": "Shipment batches and their approval workflow."},
+    {"name": "Bags", "description": "Bag-level QR traceability and label sheets."},
+    {"name": "Exports", "description": "PDF evidence, GeoJSON and EUDR due-diligence statements."},
+    {"name": "Bulk screening", "description": "Background screening of many farms at once."},
+]
+
+app = FastAPI(
+    title="eudr_gee – Deforestation-free traceability API",
+    description="EUDR cocoa traceability: farm boundaries, Earth Engine screening (cutoff 31 Dec 2020), "
+    "manual review, shipment batches and bag-level QR evidence.",
+    version="1.0.0",
+    openapi_tags=OPENAPI_TAGS,
+    lifespan=lifespan,
+)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 REVIEW_REASONS = ["Cloud cover", "Natural clearing", "Replanting of existing cocoa", "Boundary error", "Other"]
@@ -494,13 +513,13 @@ def batch_out(session: Session, batch: Batch, public: bool = False) -> dict:
 
 # ---------------------------------------------------------------- routes
 
-@app.get("/api/health")
+@app.get("/api/health", tags=["System"], summary="Health check")
 def health():
     mode = "mock" if config.USE_MOCK_GEE else "gee"
     return {"ok": True, "mode": mode, "project": config.GEE_PROJECT}
 
 
-@app.get("/api/farms")
+@app.get("/api/farms", tags=["Farms"], summary="List farms")
 def list_farms(season: Optional[str] = None, session: Session = Depends(get_session)):
     """`season` (issue #6) adds each farm's mass-balance capacity/remaining capacity for that
     season -- used by the batch-creation picker. Omitted, the response is unchanged."""
@@ -513,7 +532,7 @@ def list_farms(season: Optional[str] = None, session: Session = Depends(get_sess
     return out
 
 
-@app.post("/api/farms", status_code=201)
+@app.post("/api/farms", status_code=201, tags=["Farms"], summary="Register a farm")
 def create_farm(body: FarmCreate, session: Session = Depends(get_session)):
     require_role(body.captured_by_role, FIELD_ROLES, "Only a field agent or Brand admin can register a farm.")
     if not body.consent_given or not (body.consent_date or "").strip():
@@ -556,7 +575,7 @@ def create_farm(body: FarmCreate, session: Session = Depends(get_session)):
     return out
 
 
-@app.get("/api/farms/{farm_id}")
+@app.get("/api/farms/{farm_id}", tags=["Farms"], summary="Get a farm")
 def get_farm(farm_id: int, session: Session = Depends(get_session)):
     farm = session.get(Farm, farm_id)
     if not farm:
@@ -564,7 +583,7 @@ def get_farm(farm_id: int, session: Session = Depends(get_session)):
     return farm_out(farm, latest_verification(session, farm_id), farm_reviews(session, farm_id), session=session)
 
 
-@app.post("/api/farms/{farm_id}/remap")
+@app.post("/api/farms/{farm_id}/remap", tags=["Boundaries"], summary="Re-map a farm boundary")
 def remap_farm(farm_id: int, body: RemapCreate, session: Session = Depends(get_session)):
     """Issue #4: a remap never overwrites the boundary -- it appends a new, read-only version
     and resets screening (a new geometry means the old risk score no longer applies), which
@@ -600,7 +619,7 @@ def remap_farm(farm_id: int, body: RemapCreate, session: Session = Depends(get_s
     return out
 
 
-@app.get("/api/farms/{farm_id}/boundary_versions")
+@app.get("/api/farms/{farm_id}/boundary_versions", tags=["Boundaries"], summary="List boundary versions")
 def farm_boundary_versions(farm_id: int, session: Session = Depends(get_session)):
     farm = session.get(Farm, farm_id)
     if not farm:
@@ -608,7 +627,7 @@ def farm_boundary_versions(farm_id: int, session: Session = Depends(get_session)
     return [boundary_version_out(v) for v in boundary_versions_for(session, farm_id)]
 
 
-@app.post("/api/farms/{farm_id}/verify")
+@app.post("/api/farms/{farm_id}/verify", tags=["Verification"], summary="Screen a farm with Earth Engine")
 def verify_farm(farm_id: int, role: Optional[str] = None, session: Session = Depends(get_session)):
     farm = session.get(Farm, farm_id)
     if not farm:
@@ -625,7 +644,7 @@ def verify_farm(farm_id: int, role: Optional[str] = None, session: Session = Dep
     return farm_out(farm, v, farm_reviews(session, farm.id), session=session)
 
 
-@app.post("/api/farms/{farm_id}/review")
+@app.post("/api/farms/{farm_id}/review", tags=["Review"], summary="Record a manual review decision")
 def review_farm(farm_id: int, body: ReviewCreate, session: Session = Depends(get_session)):
     """HLR-05 / DEL-02: Brand admin dispute decision (clear / confirm)."""
     farm = session.get(Farm, farm_id)
@@ -651,7 +670,7 @@ def review_farm(farm_id: int, body: ReviewCreate, session: Session = Depends(get
     return farm_out(farm, latest_verification(session, farm.id), farm_reviews(session, farm.id), session=session)
 
 
-@app.get("/api/farms/{farm_id}/consent_photo")
+@app.get("/api/farms/{farm_id}/consent_photo", tags=["Farms"], summary="Get farmer consent photo")
 def consent_photo(farm_id: int, role: Optional[str] = None, session: Session = Depends(get_session)):
     """Admin-only (`?role=admin`): the consent photo itself is never embedded in list, public or
     PDF responses -- only reachable here, one farm at a time.
@@ -666,7 +685,7 @@ def consent_photo(farm_id: int, role: Optional[str] = None, session: Session = D
     return FileResponse(path, media_type="image/jpeg")
 
 
-@app.get("/api/farms/{farm_id}/report.pdf")
+@app.get("/api/farms/{farm_id}/report.pdf", tags=["Exports"], summary="Farm evidence report (PDF)")
 def farm_report(farm_id: int, session: Session = Depends(get_session)):
     farm = session.get(Farm, farm_id)
     if not farm:
@@ -691,7 +710,7 @@ def farm_report(farm_id: int, session: Session = Depends(get_session)):
         "Content-Disposition": f'attachment; filename="evidence_{farm.code}.pdf"'})
 
 
-@app.get("/api/summary")
+@app.get("/api/summary", tags=["System"], summary="Dashboard summary KPIs")
 def summary(session: Session = Depends(get_session)):
     farms = session.exec(select(Farm)).all()
     screened = [f for f in farms if f.risk_level]
@@ -718,13 +737,13 @@ def summary(session: Session = Depends(get_session)):
 
 # ---------------------------------------------------------------- batches (HLR-02 / DEL-03 / DEL-06)
 
-@app.get("/api/batches")
+@app.get("/api/batches", tags=["Batches"], summary="List batches")
 def list_batches(session: Session = Depends(get_session)):
     batches = session.exec(select(Batch).order_by(Batch.created_at.desc())).all()
     return [batch_out(session, b) for b in batches]
 
 
-@app.post("/api/batches", status_code=201)
+@app.post("/api/batches", status_code=201, tags=["Batches"], summary="Create a shipment batch")
 def create_batch(body: BatchCreate, session: Session = Depends(get_session)):
     """A batch within every farm's remaining season capacity is created Approved, as before. One
     that exceeds a farm's remaining capacity needs a justification note and is created Pending
@@ -792,7 +811,7 @@ def create_batch(body: BatchCreate, session: Session = Depends(get_session)):
     return batch_out(session, batch)
 
 
-@app.post("/api/batches/{batch_id}/approve")
+@app.post("/api/batches/{batch_id}/approve", tags=["Batches"], summary="Approve a batch")
 def approve_batch(batch_id: int, body: BatchApproveIn, session: Session = Depends(get_session)):
     """Issue #15: a Brand admin approves a Pending approval batch, supplying an override reason
     and note for each line that exceeds its farm's remaining capacity, then generates its bags."""
@@ -842,7 +861,7 @@ def approve_batch(batch_id: int, body: BatchApproveIn, session: Session = Depend
     return batch_out(session, batch)
 
 
-@app.post("/api/batches/{batch_id}/reject")
+@app.post("/api/batches/{batch_id}/reject", tags=["Batches"], summary="Reject a batch")
 def reject_batch(batch_id: int, body: BatchDecisionIn, session: Session = Depends(get_session)):
     """Issue #15: rejecting a Pending approval batch requires a reason and releases its reserved
     capacity (it stops counting toward `season_committed_kg` once it's no longer Approved/Pending)."""
@@ -863,7 +882,7 @@ def reject_batch(batch_id: int, body: BatchDecisionIn, session: Session = Depend
     return batch_out(session, batch)
 
 
-@app.post("/api/batches/{batch_id}/cancel")
+@app.post("/api/batches/{batch_id}/cancel", tags=["Batches"], summary="Cancel a batch")
 def cancel_batch(batch_id: int, body: BatchDecisionIn, session: Session = Depends(get_session)):
     """Issue #15: a warehouse operator or Brand admin can cancel a Pending approval batch before an admin
     decides -- this also releases its reserved capacity."""
@@ -881,7 +900,7 @@ def cancel_batch(batch_id: int, body: BatchDecisionIn, session: Session = Depend
     return batch_out(session, batch)
 
 
-@app.get("/api/batches/{batch_id}")
+@app.get("/api/batches/{batch_id}", tags=["Batches"], summary="Get a batch")
 def get_batch(batch_id: int, session: Session = Depends(get_session)):
     batch = session.get(Batch, batch_id)
     if not batch:
@@ -889,7 +908,7 @@ def get_batch(batch_id: int, session: Session = Depends(get_session)):
     return batch_out(session, batch)
 
 
-@app.get("/api/batches/{batch_id}/report.pdf")
+@app.get("/api/batches/{batch_id}/report.pdf", tags=["Exports"], summary="Batch compliance package (PDF)")
 def batch_report(batch_id: int, session: Session = Depends(get_session)):
     """Buyer-facing shipment compliance package -- uses the minimized farm payload (data
     minimization, issue #7)."""
@@ -904,7 +923,7 @@ def batch_report(batch_id: int, session: Session = Depends(get_session)):
         "Content-Disposition": f'attachment; filename="shipment_{batch.code}.pdf"'})
 
 
-@app.get("/api/batches/{batch_id}/dds")
+@app.get("/api/batches/{batch_id}/dds", tags=["Exports"], summary="EUDR due-diligence statement (JSON)")
 def batch_dds(request: Request, batch_id: int, session: Session = Depends(get_session)):
     """EUDR due-diligence statement as a TRACES-style JSON download. Uses the minimized
     (public) farm payload -- initials instead of farmer names -- and the frozen boundary
@@ -988,7 +1007,7 @@ def geolocation_feature(farm: Farm, boundary_version_id: Optional[int], session:
     }
 
 
-@app.get("/api/batches/{batch_id}/geolocation.geojson")
+@app.get("/api/batches/{batch_id}/geolocation.geojson", tags=["Exports"], summary="Batch farm boundaries (GeoJSON)")
 def batch_geolocation(batch_id: int, session: Session = Depends(get_session)):
     """EUDR due-diligence geolocation export (not asked for by issue #5's own text -- added on
     request): a GeoJSON FeatureCollection, one feature per contributing farm."""
@@ -1008,7 +1027,7 @@ def batch_geolocation(batch_id: int, session: Session = Depends(get_session)):
         "Content-Disposition": f'attachment; filename="geolocation_{batch.code}.geojson"'})
 
 
-@app.get("/api/batches/{batch_id}/bag_labels.pdf")
+@app.get("/api/batches/{batch_id}/bag_labels.pdf", tags=["Bags"], summary="Bag QR label sheet (PDF)")
 def batch_bag_labels(batch_id: int, session: Session = Depends(get_session)):
     batch = session.get(Batch, batch_id)
     if not batch:
@@ -1033,7 +1052,7 @@ def batch_bag_labels(batch_id: int, session: Session = Depends(get_session)):
 
 # ---------------------------------------------------------------- bags (public, no login -- QR target)
 
-@app.get("/api/bags/{bag_id}")
+@app.get("/api/bags/{bag_id}", tags=["Bags"], summary="Public bag lookup")
 def get_bag(bag_id: str, session: Session = Depends(get_session)):
     bag = session.exec(select(Bag).where(Bag.bag_id == bag_id)).first()
     if not bag:
@@ -1049,7 +1068,7 @@ class BulkStartBody(BaseModel):
     by_role: Optional[str] = None
 
 
-@app.post("/api/bulk/verify")
+@app.post("/api/bulk/verify", tags=["Bulk screening"], summary="Start a bulk screening job")
 def start_bulk_verify(body: BulkStartBody):
     # Same server-enforced rule as batch approval: the UI hides the button, the API still checks.
     if body.by_role != "admin":
@@ -1060,7 +1079,7 @@ def start_bulk_verify(body: BulkStartBody):
         raise HTTPException(422, str(e))
 
 
-@app.get("/api/bulk/{job_id}")
+@app.get("/api/bulk/{job_id}", tags=["Bulk screening"], summary="Bulk job progress")
 def get_bulk_job(job_id: str):
     job = bulk_verify.get_job(job_id)
     if job is None:
@@ -1068,7 +1087,7 @@ def get_bulk_job(job_id: str):
     return job
 
 
-@app.get("/api/bulk/{job_id}/summary")
+@app.get("/api/bulk/{job_id}/summary", tags=["Bulk screening"], summary="Bulk job summary")
 def get_bulk_summary(job_id: str):
     job = bulk_verify.get_job(job_id)
     if job is None:
