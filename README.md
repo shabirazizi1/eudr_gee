@@ -20,7 +20,7 @@ decision-support tool, not a legal determination — see "Limitations" below bef
 1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 2. `git clone https://github.com/shabirazizi1/eudr_gee.git && cd eudr_gee`
 3. `docker compose up --build`
-4. Open **http://localhost:8080**.
+4. Open **http://localhost:8080**. The API docs (Swagger UI) are at **http://localhost:8080/docs**.
 
 The app is reachable within seconds, but demo farms take about **2 minutes** to appear — they're
 screened against real satellite data in the background. No other setup step is needed.
@@ -31,7 +31,7 @@ Stop with `docker compose down`; add `-v` to also delete the saved database and 
 
 | Container | Image | Role |
 | --- | --- | --- |
-| `frontend` | built from `frontend/` (nginx) | serves the web app on http://localhost:8080, proxies `/api` to the backend |
+| `frontend` | built from `frontend/` (nginx) | serves the web app on http://localhost:8080, proxies `/api` and the Swagger docs (`/docs`) to the backend |
 | `backend` | built from `backend/` (FastAPI) | API, Earth Engine screening, PDFs; seeds demo data on first start |
 | `db` | `postgis/postgis:16-3.4` | PostgreSQL database; only the backend can reach it (no port published) |
 
@@ -159,7 +159,7 @@ have the required packages.
 ### Running it
 
 ```bash
-# Backend -- API on http://localhost:8000 (docs at /docs)
+# Backend -- API on http://localhost:8000 (Swagger UI at http://localhost:8000/docs)
 cd backend && source .venv/bin/activate   # or .venv\Scripts\Activate.ps1 on Windows
 python -m uvicorn app.main:app --reload --reload-dir app
 
@@ -189,6 +189,11 @@ cd backend && source .venv/bin/activate && python -m app.seed --reset --verify
 ```
 Adds demo farms, screens them against Earth Engine, and bundles some into demo shipment batches
 (including one pending approval).
+
+**Check Earth Engine access** (screens one demo polygon and prints the raw result):
+```bash
+cd backend && source .venv/bin/activate && python -m scripts.check_gee
+```
 
 **Tests:**
 ```bash
@@ -228,6 +233,7 @@ backend/app/
   report.py        PDF generation (ReportLab)
   seed.py          demo data loader
   config.py        settings (reads backend/.env)
+backend/scripts/   dev scripts (check_gee.py: Earth Engine sanity check)
 backend/tests/     pytest suite
 frontend/src/
   pages/           one file per screen (Capture, Dashboard, Batches, BagPage, ...)
