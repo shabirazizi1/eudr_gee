@@ -39,7 +39,7 @@ Brand admin, warehouse operator.
 - `Bag` – one physical bag, linked to its farm/batch/contribution, QR target.
 
 ## Stack
-- `backend/` FastAPI + SQLModel (SQLite `eudr.db`) + earthengine-api + ReportLab
+- `backend/` FastAPI + SQLModel (PostgreSQL `db` container in Docker; local fallback SQLite `eudr.db`) + earthengine-api + ReportLab
   - `app/gee_service.py` Earth Engine screening; `app/scoring.py` risk score; `app/geo.py` polygon
     math/validation; `app/report.py` PDFs; `app/seed.py` demo farms; `app/check_gee.py` EE sanity check
   - Config in `backend/.env` (see below)
@@ -51,7 +51,8 @@ Brand admin, warehouse operator.
 - **Always use `backend/.venv`, never the repo-root `.venv`** – and always `python -m ...` inside
   it (system Python lacks the packages).
 - Seed: `python -m app.seed --reset --verify` · GEE check: `python -m app.check_gee`
-- Tests: `python -m pytest -v` (never touches `eudr.db` or calls real Earth Engine – see `tests/conftest.py`)
+- Tests: `python -m pytest -v` (never touches `eudr.db` or calls real Earth Engine – see `tests/conftest.py`;
+  `TEST_DB_URL` runs them on a disposable Postgres db, as CI does)
 - Frontend: `cd frontend && npm run dev` (http://localhost:5173)
 - Phone testing (GPS walk needs HTTPS + LAN): `npm run dev:phone`
 - Build check: `npm run build`
@@ -63,6 +64,8 @@ Brand admin, warehouse operator.
 - `HANSEN_ASSET` – Hansen Global Forest Change asset version
 - `CUTOFF_YEAR` – EUDR cutoff year (2020)
 - `FRONTEND_URL` – frontend origin, used to build batch/bag QR codes and PDF links
+- `POSTGRES_USER/PASSWORD/DB` – db container credentials; `DB_URL` overrides (local dev, see README)
+- Docker = 3 containers (frontend, backend, db); `docker compose down -v` resets data
 
 ## Rules
 - Always use `backend/.venv`, not the repo-root `.venv`.

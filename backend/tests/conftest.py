@@ -1,4 +1,5 @@
-"""Shared test fixtures: a throwaway temp-file SQLite database (never eudr.db), a throwaway
+"""Shared test fixtures: a throwaway database -- TEST_DB_URL if set (CI points it at a Postgres
+service container), else a temp-file SQLite db; never eudr.db or the dev Postgres -- a throwaway
 uploads directory (never backend/uploads/), and a mockable Earth Engine `screen()` so tests
 never touch real data or call out to Earth Engine.
 
@@ -13,7 +14,8 @@ import tempfile
 
 _tmp_db = tempfile.NamedTemporaryFile(prefix="eudr_test_", suffix=".db", delete=False)
 _tmp_db.close()
-os.environ["DB_URL"] = f"sqlite:///{_tmp_db.name}"
+# Only TEST_DB_URL, never DB_URL/POSTGRES_*: every test drops all tables in this database.
+os.environ["DB_URL"] = os.getenv("TEST_DB_URL") or f"sqlite:///{_tmp_db.name}"
 atexit.register(lambda: os.path.exists(_tmp_db.name) and os.remove(_tmp_db.name))
 
 _tmp_uploads = tempfile.mkdtemp(prefix="eudr_test_uploads_")

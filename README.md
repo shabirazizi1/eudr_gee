@@ -27,6 +27,27 @@ screened against real satellite data in the background. No other setup step is n
 
 Stop with `docker compose down`; add `-v` to also delete the saved database and start fresh.
 
+### Architecture: 3 containers
+
+| Container | Image | Role |
+| --- | --- | --- |
+| `frontend` | built from `frontend/` (nginx) | serves the web app on http://localhost:8080, proxies `/api` to the backend |
+| `backend` | built from `backend/` (FastAPI) | API, Earth Engine screening, PDFs; seeds demo data on first start |
+| `db` | `postgis/postgis:16-3.4` | PostgreSQL database; only the backend can reach it (no port published) |
+
+The backend waits until `db` passes its health check (`pg_isready`) before starting.
+
+**How data persists:** two named Docker volumes survive `docker compose down` and rebuilds —
+`pg_data` (the PostgreSQL data: farms, screenings, reviews, batches, bags) and `uploads`
+(consent-form photos). The demo seed only runs when the database has no farms.
+
+**Reset to a fresh demo:** `docker compose down -v && docker compose up --build` — `-v` deletes
+both volumes, so the database is recreated and re-seeded (~2 min).
+
+Database credentials (`POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`) default to demo
+values in `backend/.env.example`; override them in `backend/.env` (gitignored). Changing them
+after the first start needs a reset, since PostgreSQL keeps the user it was created with.
+
 ## Demo data vs. real data
 
 The farms, farmers and boundaries here are **fictional**, placed at real locations in Ghana's
@@ -146,6 +167,17 @@ python -m uvicorn app.main:app --reload --reload-dir app
 cd frontend && npm run dev
 ```
 
+Without a database setting the local backend uses a SQLite file (`backend/eudr.db`). To run it
+against the containerized PostgreSQL instead, start only the db with its port published on
+localhost (the dev override file; the normal stack never publishes it):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db
+# then in backend/.env:
+DB_URL=postgresql+psycopg://eudr:eudr@localhost:5432/eudr
+```
+If port 5432 is already taken, prefix the first command with `DB_PORT=5433` and use `:5433`.
+
 **Phone testing** ("Walk the boundary" needs a real device + HTTPS): run
 `npm run dev:phone` instead, open the printed `https://192.168.x.x:5173` address on a phone on
 the same Wi-Fi, accept the self-signed certificate warning, and set `FRONTEND_URL` in
@@ -164,7 +196,13 @@ cd backend && source .venv/bin/activate && python -m pytest -v
 cd frontend && npm test
 ```
 Never touches the real database or calls Earth Engine — `tests/conftest.py` points the app at a
-throwaway temporary database and mocks the Earth Engine call.
+throwaway temporary SQLite database and mocks the Earth Engine call. To run them against
+PostgreSQL (as CI does, with a Postgres service container), set `TEST_DB_URL` to a **separate,
+disposable** database — every test drops all tables in it:
+```bash
+docker compose exec db psql -U eudr -c "create database eudr_test"
+TEST_DB_URL=postgresql+psycopg://eudr:eudr@localhost:5432/eudr_test python -m pytest -v
+```
 
 ### Bulk screening & DDS endpoints
 
@@ -195,7 +233,8 @@ frontend/src/
   pages/           one file per screen (Capture, Dashboard, Batches, BagPage, ...)
   components/      shared pieces (maps, risk badges)
   api.js           API client + offline draft queue
-docker-compose.yml runs both halves in containers
+docker-compose.yml     runs frontend, backend and db (PostgreSQL) in containers
+docker-compose.dev.yml local-dev only: publishes the db on 127.0.0.1 for a host backend
 ```
 
 ### Settings (`backend/.env`, see `.env.example`)
@@ -208,6 +247,8 @@ docker-compose.yml runs both halves in containers
 | `HANSEN_ASSET` | Which version of the Hansen Global Forest Change dataset to use |
 | `CUTOFF_YEAR` | The EUDR deforestation cutoff year (2020) |
 | `FRONTEND_URL` | The frontend's address, used to build QR codes and links in PDFs |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | Database credentials for the `db` container (demo defaults) |
+| `DB_URL` | Optional full database URL; overrides the above (local dev only — Docker ignores it) |
 | `YIELD_KG_PER_HA` | Estimated cocoa yield per hectare per season, used for mass-balance capacity (default 600) |
 
 Docker needs none of these set — `backend/.env.example` (committed) supplies working defaults;
