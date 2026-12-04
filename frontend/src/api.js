@@ -54,8 +54,17 @@ export const api = {
 
 // ---- offline outbox -------------------------------------------------------
 
+const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
+
 function readList(key) {
-  try { return JSON.parse(localStorage.getItem(key)) || [] } catch { return [] }
+  let items
+  try { items = JSON.parse(localStorage.getItem(key)) || [] } catch { return [] }
+  // Drafts stored before ids existed get one now, saved so it stays stable.
+  if (items.some((i) => !i.id)) {
+    items = items.map((i) => (i.id ? i : { ...i, id: newId() }))
+    writeList(key, items)
+  }
+  return items
 }
 function writeList(key, items) {
   try { localStorage.setItem(key, JSON.stringify(items)) } catch { /* ignore */ }
@@ -67,8 +76,8 @@ export function failedOutbox() {
   return readList(FAILED_KEY)
 }
 
-export function discardFailed(queuedAt) {
-  writeList(FAILED_KEY, failedOutbox().filter((f) => f.queuedAt !== queuedAt))
+export function discardFailed(id) {
+  writeList(FAILED_KEY, failedOutbox().filter((f) => f.id !== id))
 }
 
 export function outboxCount() {
@@ -76,32 +85,45 @@ export function outboxCount() {
 }
 
 export function queueFarm(body) {
-  writeOutbox([...readOutbox(), { ...body, queuedAt: new Date().toISOString() }])
+  writeOutbox([...readOutbox(), { ...body, id: newId(), queuedAt: new Date().toISOString() }])
 }
+
+let syncing = false
 
 // Try to send queued farms. Returns the number synced.
 export async function flushOutbox() {
+  if (syncing) return 0
   const items = readOutbox()
   if (!items.length || !navigator.onLine) return 0
-  const left = []
+  syncing = true
+  try {
+    return await sendAll(items)
+  } finally {
+    syncing = false
+  }
+}
+
+async function sendAll(items) {
+  const done = new Set() // ids sent (accepted or parked as failed)
   const failed = []
   let synced = 0
   for (const item of items) {
     try {
-      const { queuedAt, ...body } = item
+      const { id, queuedAt, ...body } = item
       await api.createFarm(body)
+      done.add(item.id)
       synced++
     } catch (e) {
       // 4xx (bad geometry, wrong role...) won't succeed on retry: park it where the user sees it.
       // Network errors (no status) and 5xx stay queued and are retried.
       if (e.status >= 400 && e.status < 500) {
         failed.push({ ...item, status: e.status, error: e.status === 403 ? 'not permitted for your role' : e.message })
-      } else {
-        left.push(item)
+        done.add(item.id)
       }
     }
   }
-  writeOutbox(left)
+  // Re-read: farms queued while we were sending must survive.
+  writeOutbox(readOutbox().filter((i) => !done.has(i.id)))
   if (failed.length) writeList(FAILED_KEY, [...failedOutbox(), ...failed])
   return synced
 }

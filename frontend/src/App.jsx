@@ -108,9 +108,9 @@ function Shell({ user, children }) {
             <div className="notice" role="alert" style={{ marginBottom: 12 }}>
               <b>{failed.length} offline farm{failed.length > 1 ? 's' : ''} couldn't be saved:</b>
               {failed.map((f) => (
-                <div key={f.queuedAt} className="row between" style={{ marginTop: 4 }}>
+                <div key={f.id} className="row between" style={{ marginTop: 4 }}>
                   <span>{f.name || 'Unnamed farm'}: {f.error}</span>
-                  <button className="btn" onClick={() => { discardFailed(f.queuedAt); setFailed(failedOutbox()) }}>Discard</button>
+                  <button className="btn" onClick={() => { discardFailed(f.id); setFailed(failedOutbox()) }}>Discard</button>
                 </div>
               ))}
             </div>
