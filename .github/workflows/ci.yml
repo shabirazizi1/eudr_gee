@@ -9,6 +9,18 @@ on:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: eudr
+          POSTGRES_PASSWORD: eudr
+          POSTGRES_DB: eudr_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U eudr -d eudr_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,6 +31,8 @@ jobs:
       - name: Run tests
         run: python -m pytest -v
         working-directory: backend
+        env:
+          TEST_DB_URL: postgresql+psycopg://eudr:eudr@localhost:5432/eudr_test
 
   frontend:
     runs-on: ubuntu-latest

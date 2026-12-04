@@ -1,4 +1,24 @@
 services:
+  db:
+    image: postgis/postgis:16-3.4
+    env_file:
+      # POSTGRES_USER/PASSWORD/DB: demo defaults in backend/.env.example, override in backend/.env
+      - backend/.env.example
+      - path: backend/.env
+        required: false
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    # No published port: only the backend reaches it on the compose network.
+    # For a local (non-Docker) backend, see docker-compose.dev.yml.
+    healthcheck:
+      # -h 127.0.0.1 forces TCP, so the temporary socket-only server used during first-run
+      # init doesn't count as ready
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   backend:
     build: ./backend
     env_file:
@@ -9,12 +29,17 @@ services:
       - path: backend/.env
         required: false
     environment:
-      - DB_URL=sqlite:////data/eudr.db
+      - POSTGRES_HOST=db
+      - POSTGRES_PORT=5432
+      - DB_URL=  # empty = build it from POSTGRES_* (ignores a local-dev DB_URL in backend/.env)
       - UPLOADS_DIR=/data/uploads
       - FRONTEND_URL=http://localhost:8080
     volumes:
-      - db_data:/data
+      - uploads:/data/uploads
       - ~/.config/earthengine:/root/.config/earthengine:ro
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
 
   frontend:
@@ -26,4 +51,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  db_data:
+  pg_data:
+  uploads:

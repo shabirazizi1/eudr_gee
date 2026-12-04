@@ -2,8 +2,10 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from . import config
 
-# timeout: bulk screening writes from 3 worker threads, so wait longer than SQLite's 5 s default
-engine = create_engine(config.DB_URL, connect_args={"check_same_thread": False, "timeout": 30})
+# SQLite only (tests/local fallback): bulk screening writes from 3 worker threads, so wait
+# longer than SQLite's 5 s default lock timeout
+connect_args = {"check_same_thread": False, "timeout": 30} if config.DB_URL.startswith("sqlite") else {}
+engine = create_engine(config.DB_URL, connect_args=connect_args)
 
 
 def init_db():
